@@ -10,6 +10,7 @@ import torch
 from pathlib import Path
 
 from federated.model import FraudDNN
+from backend.services.explanation_service import explanation_service
 
 
 class FraudModelService:
@@ -110,13 +111,14 @@ class FraudModelService:
                 "Unrelated CSV files cannot be reliably converted into this model's inputs."
             )
 
-        X = pd.DataFrame(index=df.index)
-
+        # Construct DataFrame in one operation to prevent fragmentation warnings
+        feature_data = {}
         for col in self.feature_names:
             if col in df.columns:
-                X[col] = df[col]
+                feature_data[col] = df[col]
             else:
-                X[col] = np.nan
+                feature_data[col] = pd.Series(np.nan, index=df.index)
+        X = pd.DataFrame(feature_data, index=df.index)
 
         # Apply saved category mappings. Unknown values become -1.
         for col, mapping in self.category_mappings.items():
@@ -142,30 +144,36 @@ class FraudModelService:
             scaled_row.reshape(1, -1),
             dtype=torch.float32
         )
-        # If SHAP explainer is unavailable, skip explanation
+        # If SHAP explainer is unavailable, skip explanation safely
         if self.shap_explainer is None:
             return []
-        shap_values = self.shap_explainer.shap_values(tensor)
-        values = np.asarray(shap_values).squeeze()
-        if values.ndim != 1 or len(values) != len(self.feature_names):
-            raise ValueError(
-                f"Unexpected SHAP output shape: {np.asarray(shap_values).shape}"
-            )
-        top_indices = np.argsort(np.abs(values))[::-1][:top_k]
-        return [
-            {
-                "feature": self.feature_names[index],
-                "shap_value": round(float(values[index]), 6),
-                "direction": (
-                    "increases_model_output"
-                    if values[index] > 0
-                    else "decreases_model_output"
-                    if values[index] < 0
-                    else "neutral"
+        try:
+            shap_values = self.shap_explainer.shap_values(tensor)
+            values = np.asarray(shap_values).squeeze()
+            if values.ndim != 1 or len(values) != len(self.feature_names):
+                raise ValueError(
+                    f"Unexpected SHAP output shape: {np.asarray(shap_values).shape}"
                 )
-            }
-            for index in top_indices
-        ]
+            top_indices = np.argsort(np.abs(values))[::-1][:top_k]
+            raw_explanations = [
+                {
+                    "feature": self.feature_names[index],
+                    "shap_value": round(float(values[index]), 6),
+                    "direction": (
+                        "increases_model_output"
+                        if values[index] > 0
+                        else "decreases_model_output"
+                        if values[index] < 0
+                        else "neutral"
+                    )
+                }
+                for index in top_indices
+            ]
+            # Enrich with verified IEEE-CIS definitions, categories and analyst tips
+            return explanation_service.enrich_shap_explanation(raw_explanations)
+        except Exception as e:
+            print(f"[Warning] SHAP explanation failed: {str(e)}")
+            return []
 
     def predict_dataframe(self, df):
         X = self.preprocess_dataframe(df)
@@ -190,16 +198,25 @@ class FraudModelService:
             amount = df.iloc[i].get(
                 "TransactionAmt", df.iloc[i].get("amount")
             )
+            parsed_amount = float(amount) if pd.notna(amount) else None
 
             explanation = self.explain_transaction(X[i])
+            explanation_summary = explanation_service.generate_transaction_summary(
+                transaction_id=str(raw_id),
+                probability=float(probability),
+                threshold=self.threshold,
+                enriched_explanations=explanation,
+                amount=parsed_amount
+            )
 
             transactions.append({
                 "transaction_id": str(raw_id),
-                "amount": float(amount) if pd.notna(amount) else None,
+                "amount": parsed_amount,
                 "fraud_probability": round(float(probability), 4),
                 "prediction": int(predictions[i]),
                 "risk_level": risk,
                 "explanation": explanation,
+                "explanation_summary": explanation_summary,
                 "raw_features": {
                     key: str(value)
                     for key, value in df.iloc[i].items()

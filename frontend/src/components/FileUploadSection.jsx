@@ -8,7 +8,12 @@ import {
   Loader2,
   AlertCircle,
   FileCheck,
-  FolderOpen
+  FolderOpen,
+  Table2,
+  AlertTriangle,
+  ShieldCheck,
+  ShieldAlert,
+  ArrowRight
 } from 'lucide-react';
 
 export default function FileUploadSection({
@@ -20,13 +25,16 @@ export default function FileUploadSection({
   isAnalyzing,
   analysisStep = 0,
   errorMessage,
-  modelInfo = {}
+  modelInfo = {},
+  schemaValidation = null,
+  isValidatingSchema = false
 }) {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showAllMappings, setShowAllMappings] = useState(false);
   const fileInputRef = useRef(null);
 
-  const modelName = modelInfo?.model || 'FedProx DNN';
-  const threshold = modelInfo?.threshold !== undefined ? Number(modelInfo.threshold).toFixed(2) : '0.85';
+  const modelName = modelInfo?.model || 'FedAvg 30R DNN';
+  const threshold = modelInfo?.threshold !== undefined ? Number(modelInfo.threshold).toFixed(2) : '0.89';
 
   const handleDragOver = (e) => {
     e.preventDefault();
@@ -68,9 +76,18 @@ export default function FileUploadSection({
   const steps = [
     "Uploading CSV batch",
     "Aligning 421 features & scaling",
-    "Running FedProx DNN inference",
+    `Running ${modelName} inference`,
     "Compiling fraud risk ledger"
   ];
+
+  // Extract schema preview fields safely
+  const mappingEntries = schemaValidation?.mapping
+    ? Object.entries(schemaValidation.mapping)
+    : [];
+  const visibleMappings = showAllMappings ? mappingEntries : mappingEntries.slice(0, 8);
+  const unmatchedColumns = schemaValidation?.unmatched_columns || [];
+  const missingRequired = schemaValidation?.missing_required_features || schemaValidation?.missing_features || [];
+  const schemaInvalid = schemaValidation && schemaValidation.is_valid === false;
 
   return (
     <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-5">
@@ -82,7 +99,7 @@ export default function FileUploadSection({
             Upload Transaction Dataset
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Select or drag & drop a transaction CSV batch for evaluation using the FedProx Global DNN
+            Select or drag & drop a transaction CSV batch for schema validation and evaluation using {modelName}
           </p>
         </div>
 
@@ -167,21 +184,35 @@ export default function FileUploadSection({
               <div className="flex items-center gap-3 text-xs text-slate-500 mt-0.5">
                 <span>Size: <strong className="text-slate-700">{formatSize(selectedFile.size)}</strong></span>
                 <span>&bull;</span>
-                <span>Est. Rows: <strong className="text-slate-700">{fileMeta.rowCount > 0 ? fileMeta.rowCount.toLocaleString() : 'Calculating...'}</strong></span>
+                <span>
+                  Total Transactions:{' '}
+                  <strong className="text-slate-700">
+                    {schemaValidation?.total_rows !== undefined
+                      ? schemaValidation.total_rows.toLocaleString()
+                      : fileMeta.rowCount > 0
+                      ? fileMeta.rowCount.toLocaleString()
+                      : 'Calculating...'}
+                  </strong>
+                </span>
               </div>
             </div>
           </div>
 
           <button
             onClick={onAnalyze}
-            disabled={isAnalyzing}
+            disabled={isAnalyzing || isValidatingSchema || schemaInvalid}
             type="button"
-            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-xl shadow-md shadow-blue-600/20 disabled:opacity-50 transition-all shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-xl shadow-md shadow-blue-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all shrink-0 cursor-pointer"
           >
             {isAnalyzing ? (
               <>
                 <Loader2 size={16} className="animate-spin" />
                 Analyzing Transactions...
+              </>
+            ) : isValidatingSchema ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                Validating Schema...
               </>
             ) : (
               <>
@@ -190,6 +221,201 @@ export default function FileUploadSection({
               </>
             )}
           </button>
+        </div>
+      )}
+
+      {/* CSV Schema Validation Preview */}
+      {selectedFile && isValidatingSchema && (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3 text-xs text-slate-600">
+          <Loader2 size={16} className="animate-spin text-blue-600 shrink-0" />
+          <span>Inspecting CSV headings, detecting column aliases, and validating schema compatibility...</span>
+        </div>
+      )}
+
+      {selectedFile && !isValidatingSchema && schemaValidation && (
+        <div className={`rounded-2xl border p-5 space-y-4 ${
+          schemaValidation.is_valid
+            ? 'bg-slate-50/70 border-slate-200'
+            : 'bg-rose-50/50 border-rose-200'
+        }`}>
+          {/* Preview Header & Status Badges */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
+            <div className="flex items-center gap-2">
+              <Table2 size={17} className="text-blue-600" />
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  CSV Schema Validation Preview
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Uploaded file: <strong className="font-mono text-slate-700">{selectedFile.name}</strong> &bull; Total transactions: <strong className="font-mono text-slate-700">{schemaValidation.total_rows ?? 0}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {schemaValidation.reliability_level && (
+                <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border uppercase ${
+                  schemaValidation.reliability_level === 'HIGH'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : schemaValidation.reliability_level === 'MEDIUM'
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : schemaValidation.reliability_level === 'LOW'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}>
+                  Reliability: {schemaValidation.reliability_level}
+                </span>
+              )}
+
+              <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border ${
+                schemaValidation.is_valid
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : 'bg-rose-100 text-rose-800 border-rose-300'
+              }`}>
+                {schemaValidation.is_valid ? (
+                  <>
+                    <ShieldCheck size={14} className="text-emerald-600" />
+                    Schema validation passed
+                  </>
+                ) : (
+                  <>
+                    <ShieldAlert size={14} className="text-rose-600" />
+                    Schema validation failed
+                  </>
+                )}
+              </span>
+            </div>
+          </div>
+
+          {/* Summary Counts */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-3">
+              <span className="text-[11px] font-medium text-slate-500 block">Total Transactions</span>
+              <strong className="text-base font-black text-slate-900 font-mono">
+                {(schemaValidation.total_rows ?? 0).toLocaleString()}
+              </strong>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3">
+              <span className="text-[11px] font-medium text-slate-500 block">Detected Mappings</span>
+              <strong className="text-base font-black text-blue-700 font-mono">
+                {mappingEntries.length}
+              </strong>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3">
+              <span className="text-[11px] font-medium text-slate-500 block">Unmatched Columns</span>
+              <strong className="text-base font-black text-amber-700 font-mono">
+                {unmatchedColumns.length}
+              </strong>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-3">
+              <span className="text-[11px] font-medium text-slate-500 block">Missing Required Features</span>
+              <strong className={`text-base font-black font-mono ${
+                missingRequired.length === 0 ? 'text-emerald-700' : 'text-rose-600'
+              }`}>
+                {missingRequired.length}
+              </strong>
+            </div>
+          </div>
+
+          {/* Validation Errors */}
+          {schemaValidation.errors?.length > 0 && (
+            <div className="bg-rose-100/70 border border-rose-300 rounded-xl p-3.5 space-y-1.5 text-xs text-rose-900">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertCircle size={15} className="text-rose-600 shrink-0" />
+                Required Schema Information Missing or Invalid
+              </div>
+              <ul className="list-disc pl-5 space-y-1">
+                {schemaValidation.errors.map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Reliability / Behavioral Warnings */}
+          {schemaValidation.warnings?.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-1.5 text-xs text-amber-900">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertTriangle size={15} className="text-amber-600 shrink-0" />
+                Schema & Reliability Notice
+              </div>
+              <ul className="list-disc pl-5 space-y-1">
+                {schemaValidation.warnings.map((warn, i) => (
+                  <li key={i}>{warn}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Detected Column Mappings Table */}
+          {mappingEntries.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 bg-slate-100/80 border-b border-slate-200 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">
+                  Detected Column Mappings ({mappingEntries.length})
+                </span>
+                {mappingEntries.length > 8 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMappings(prev => !prev)}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                  >
+                    {showAllMappings ? 'Show Top 8' : `Show All ${mappingEntries.length}`}
+                  </button>
+                )}
+              </div>
+              <div className="max-h-56 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-4 font-bold">Uploaded Heading</th>
+                      <th className="py-2 px-2 text-center w-8"></th>
+                      <th className="py-2 px-4 font-bold">Standard Feature</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visibleMappings.map(([standardFeature, uploadedHeading]) => (
+                      <tr key={standardFeature} className="hover:bg-slate-50/80">
+                        <td className="py-2 px-4 font-mono text-slate-800 font-semibold">
+                          {uploadedHeading}
+                        </td>
+                        <td className="py-2 px-2 text-center text-slate-400">
+                          <ArrowRight size={13} className="inline" />
+                        </td>
+                        <td className="py-2 px-4 font-mono text-blue-700 font-bold">
+                          {standardFeature}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Unmatched Columns */}
+          {unmatchedColumns.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-xs font-bold text-slate-700 block">
+                Unmatched Columns ({unmatchedColumns.length} ignored during inference)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {unmatchedColumns.slice(0, 20).map((col) => (
+                  <span
+                    key={col}
+                    className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200"
+                  >
+                    {col}
+                  </span>
+                ))}
+                {unmatchedColumns.length > 20 && (
+                  <span className="text-[11px] text-slate-500 px-2 py-0.5">
+                    +{unmatchedColumns.length - 20} more
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -22,7 +22,11 @@ const NAV_TITLES = {
   },
   'alerts': {
     title: 'Fraud Alerts & Risk Flagged',
-    subtitle: 'High-risk transactions flagged by the FedProx DNN decision cutoff'
+    subtitle: 'High-risk transactions flagged by the FedAvg 30R DNN decision cutoff'
+  },
+  'explainable': {
+    title: 'Explainable AI (SHAP)',
+    subtitle: 'Global and local feature attribution powered by the active FedAvg 30R DNN'
   }
 };
 
@@ -39,8 +43,8 @@ export default function Header({
   modelInfo = {}
 }) {
   const currentNav = NAV_TITLES[activeNav] || NAV_TITLES['overview'];
-  const modelName = modelInfo?.model || 'FedProx DNN';
-  const threshold = modelInfo?.threshold !== undefined ? Number(modelInfo.threshold).toFixed(2) : '0.85';
+  const modelName = modelInfo?.model || 'FedAvg 30R DNN';
+  const threshold = modelInfo?.threshold !== undefined ? Number(modelInfo.threshold).toFixed(2) : '0.89';
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-xs">

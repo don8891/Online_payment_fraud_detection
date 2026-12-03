@@ -5,6 +5,7 @@ import {
   ShieldAlert,
   Cpu,
   Shield,
+  Brain,
   X
 } from 'lucide-react';
 
@@ -12,6 +13,7 @@ const navItems = [
   { id: 'overview',       label: 'Overview',              icon: LayoutDashboard, desc: 'Dataset & Key Metrics' },
   { id: 'analysis',       label: 'Transaction Analysis',  icon: Search,          desc: 'Search & Results Ledger' },
   { id: 'alerts',         label: 'Fraud Alerts',          icon: ShieldAlert,     desc: 'Flagged High-Risk Cases' },
+  { id: 'explainable',    label: 'Explainable AI',        icon: Brain,           desc: 'SHAP Feature Attribution' },
 ];
 
 export default function Sidebar({
@@ -25,9 +27,9 @@ export default function Sidebar({
   backendConnected = false,
   modelInfo = {}
 }) {
-  const modelName = modelInfo?.model || 'FedProx DNN';
+  const modelName = modelInfo?.model || 'FedAvg 30R DNN';
   const numFeatures = modelInfo?.num_features || 421;
-  const threshold = modelInfo?.threshold !== undefined ? Number(modelInfo.threshold).toFixed(2) : '0.85';
+  const threshold = modelInfo?.threshold !== undefined ? Number(modelInfo.threshold).toFixed(2) : '0.89';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-slate-900 text-slate-100 select-none">

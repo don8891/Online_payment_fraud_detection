@@ -8,6 +8,7 @@ import TransactionTable from './components/TransactionTable';
 import TransactionDetailsDrawer from './components/TransactionDetailsDrawer';
 import EmptyState from './components/EmptyState';
 import FraudAlertsView from './components/FraudAlertsView';
+import ExplainableAI from './pages/ExplainableAI';
 import { exportTransactionsToCsv } from './utils/exportCsv';
 import { ArrowRight, ShieldAlert, FileSpreadsheet, Eye } from 'lucide-react';
 
@@ -23,14 +24,16 @@ export default function App() {
   const [backendConnected, setBackendConnected] = useState(false);
   const [checkingBackend, setCheckingBackend] = useState(false);
   const [modelInfo, setModelInfo] = useState({
-    model: 'FedProx DNN',
+    model: 'FedAvg 30R DNN',
     num_features: 421,
-    threshold: 0.85
+    threshold: 0.89
   });
 
-  // File Upload State
+  // File Upload & Schema Validation State
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileMeta, setFileMeta] = useState({ rowCount: 0 });
+  const [schemaValidation, setSchemaValidation] = useState(null);
+  const [isValidatingSchema, setIsValidatingSchema] = useState(false);
 
   // Machine Learning Analysis State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -74,11 +77,12 @@ export default function App() {
     return () => clearInterval(interval);
   }, []);
 
-  // Handle File Selection
-  const handleFileSelect = (file) => {
+  // Handle File Selection & Pre-flight Schema Validation
+  const handleFileSelect = async (file) => {
     setSelectedFile(file);
     setAnalysisResult(null);
     setErrorMessage(null);
+    setSchemaValidation(null);
     setFileMeta({ rowCount: 0 });
 
     // Estimate line count from initial byte sample
@@ -95,6 +99,38 @@ export default function App() {
       }
     };
     reader.readAsText(file.slice(0, 64 * 1024)); // Read first 64KB
+
+    // Call backend schema validation preview
+    setIsValidatingSchema(true);
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/schema/validate`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setSchemaValidation(data);
+        setBackendConnected(true);
+        if (typeof data.total_rows === 'number') {
+          setFileMeta({ rowCount: data.total_rows });
+        }
+      } else {
+        setSchemaValidation({
+          success: false,
+          is_valid: false,
+          errors: [data.error || 'Unable to validate uploaded CSV schema.'],
+          mapping: {},
+          unmatched_columns: [],
+          missing_features: [],
+        });
+      }
+    } catch (err) {
+      setSchemaValidation(null);
+    } finally {
+      setIsValidatingSchema(false);
+    }
   };
 
   // Download Sample CSV
@@ -221,6 +257,8 @@ export default function App() {
                   analysisStep={analysisStep}
                   errorMessage={errorMessage}
                   modelInfo={modelInfo}
+                  schemaValidation={schemaValidation}
+                  isValidatingSchema={isValidatingSchema}
                 />
               </section>
 
@@ -383,6 +421,16 @@ export default function App() {
             </div>
           )}
 
+          {/* TAB 4: EXPLAINABLE AI */}
+          {activeNav === 'explainable' && (
+            <div className="space-y-6 animate-fade-in">
+              <ExplainableAI
+                modelInfo={modelInfo}
+                apiBaseUrl={API_BASE_URL}
+              />
+            </div>
+          )}
+
         </main>
 
         {/* Feature Inspection Drawer */}
@@ -396,10 +444,10 @@ export default function App() {
         <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
           <p className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
             <span>
-              <strong>FraudGuard AI</strong> &bull; Online Payment Fraud Detection System Using Federated Learning
+              <strong>FRAUDSHIELD</strong> &bull; Multi-Bank Fraud Detection Platform Using Federated Learning
             </span>
             <span className="text-[11px] text-slate-400">
-              FedProx Global DNN &bull; IEEE-CIS Benchmark &bull; Cutoff ≥ {Number(modelInfo?.threshold || 0.85).toFixed(2)}
+              {modelInfo.model || 'FedAvg 30R DNN'} &bull; 421 IEEE-CIS Features &bull; Cutoff ≥ {Number(modelInfo?.threshold || 0.89).toFixed(2)}
             </span>
           </p>
         </footer>

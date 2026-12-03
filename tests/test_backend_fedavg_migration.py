@@ -199,6 +199,10 @@ def run_tests():
     print("  ALL 5 TEST SUITES PASSED SUCCESSFULLY (100% GREEN)")
     print("=" * 65)
 
+def test_backend_fedavg_migration():
+    run_tests()
+
+
 if __name__ == "__main__":
     run_tests()
 
